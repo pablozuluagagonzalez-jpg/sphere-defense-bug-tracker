@@ -1,0 +1,466 @@
+{
+  "info": {
+    "name": "Sphere Defense Bug Tracker API",
+    "description": "Requests and checks for the Sphere Defense Bug Tracker API.\n\nStart the API first (see README.md), then run this collection top to bottom with the Collection Runner. The folders build on each other: '2. Bug lifecycle' creates a bug and saves its id in the `bugId` variable, and later requests use it.\n\nVariables (collection > Variables tab):\n- baseUrl: http://127.0.0.1:8000\n- apiKey: dev-key-123\n- bugId: filled in automatically",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "apikey",
+    "apikey": [
+      { "key": "key", "value": "X-API-Key", "type": "string" },
+      { "key": "value", "value": "{{apiKey}}", "type": "string" },
+      { "key": "in", "value": "header", "type": "string" }
+    ]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://127.0.0.1:8000" },
+    { "key": "apiKey", "value": "dev-key-123" },
+    { "key": "bugId", "value": "" }
+  ],
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Runs after EVERY request in the collection.",
+          "pm.test(\"Responds in under 1 second\", () => pm.expect(pm.response.responseTime).to.be.below(1000));",
+          "if (pm.response.code >= 400) {",
+          "    pm.test(\"Error uses the standard {error: {code, message}} shape\", () => {",
+          "        const body = pm.response.json();",
+          "        pm.expect(body).to.have.property(\"error\");",
+          "        pm.expect(body.error.code).to.be.a(\"string\");",
+          "        pm.expect(body.error.message).to.be.a(\"string\");",
+          "    });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1. System",
+      "item": [
+        {
+          "name": "Health check",
+          "request": { "method": "GET", "url": "{{baseUrl}}/health" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+            "pm.test(\"API reports ok\", () => pm.expect(pm.response.json().status).to.eql(\"ok\"));"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "2. Bug lifecycle",
+      "item": [
+        {
+          "name": "Create bug",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/bugs",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"title\": \"Enemies walk through the barrier\",\n  \"description\": \"Some enemies pass the barrier ring when many crowd at once.\",\n  \"steps_to_reproduce\": [\n    \"Start a match\",\n    \"Wait until 0:30 left without shooting\",\n    \"Watch the north side of the barrier\"\n  ],\n  \"expected_result\": \"Enemies stop at the barrier and damage it\",\n  \"actual_result\": \"Two enemies slipped through and reached the hole\",\n  \"severity\": \"critical\",\n  \"priority\": \"high\",\n  \"game_area\": \"barrier\",\n  \"platform\": \"web\",\n  \"build_version\": \"0.1.0\",\n  \"reporter\": \"qa.tester\",\n  \"game_state\": {\n    \"time_left_seconds\": 28,\n    \"player_hp\": 30,\n    \"barrier_hp\": 40,\n    \"kills\": 12,\n    \"enemies_alive\": 61\n  }\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 201 Created\", () => pm.response.to.have.status(201));",
+            "const bug = pm.response.json();",
+            "pm.test(\"New bug starts as 'new'\", () => pm.expect(bug.status).to.eql(\"new\"));",
+            "pm.test(\"Fields are stored as sent\", () => {",
+            "    pm.expect(bug.title).to.eql(\"Enemies walk through the barrier\");",
+            "    pm.expect(bug.steps_to_reproduce).to.have.lengthOf(3);",
+            "    pm.expect(bug.game_state.barrier_hp).to.eql(40);",
+            "});",
+            "pm.test(\"Location header points to the new bug\", () => {",
+            "    pm.expect(pm.response.headers.get(\"Location\")).to.eql(`/bugs/${bug.id}`);",
+            "});",
+            "// Save the id so the next requests work on this bug.",
+            "pm.collectionVariables.set(\"bugId\", bug.id);"
+          ] } }]
+        },
+        {
+          "name": "Get bug",
+          "request": { "method": "GET", "url": "{{baseUrl}}/bugs/{{bugId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+            "pm.test(\"Returns the bug we created\", () => {",
+            "    pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get(\"bugId\")));",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "List bugs (critical, newest first)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/bugs?severity=critical&sort=created_at&order=desc&limit=5" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+            "const page = pm.response.json();",
+            "pm.test(\"Only critical bugs are returned\", () => {",
+            "    page.items.forEach(b => pm.expect(b.severity).to.eql(\"critical\"));",
+            "});",
+            "pm.test(\"Paging info matches the request\", () => {",
+            "    pm.expect(page.limit).to.eql(5);",
+            "    pm.expect(page.items.length).to.be.at.most(5);",
+            "});",
+            "pm.test(\"Our new bug is first\", () => {",
+            "    pm.expect(page.items[0].id).to.eql(Number(pm.collectionVariables.get(\"bugId\")));",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "Search bugs",
+          "request": { "method": "GET", "url": "{{baseUrl}}/bugs?search=walk through" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+            "pm.test(\"Finds the bug by text in its title\", () => {",
+            "    const ids = pm.response.json().items.map(b => b.id);",
+            "    pm.expect(ids).to.include(Number(pm.collectionVariables.get(\"bugId\")));",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "Assign bug (PATCH)",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/bugs/{{bugId}}",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"assignee\": \"dev.one\",\n  \"priority\": \"medium\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+            "const bug = pm.response.json();",
+            "pm.test(\"Sent fields changed\", () => {",
+            "    pm.expect(bug.assignee).to.eql(\"dev.one\");",
+            "    pm.expect(bug.priority).to.eql(\"medium\");",
+            "});",
+            "pm.test(\"Other fields untouched\", () => pm.expect(bug.severity).to.eql(\"critical\"));"
+          ] } }]
+        },
+        {
+          "name": "Add comment",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/bugs/{{bugId}}/comments",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"author\": \"dev.one\",\n  \"text\": \"Reproduced. Separation push can move enemies past the stop distance.\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+            "pm.test(\"Comment belongs to our bug\", () => {",
+            "    pm.expect(pm.response.json().bug_id).to.eql(Number(pm.collectionVariables.get(\"bugId\")));",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "List comments",
+          "request": { "method": "GET", "url": "{{baseUrl}}/bugs/{{bugId}}/comments" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+            "pm.test(\"Has one comment\", () => pm.expect(pm.response.json()).to.have.lengthOf(1));"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "3. Workflow",
+      "item": [
+        {
+          "name": "Start work (new → in_progress)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/bugs/{{bugId}}/transition",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"status\": \"in_progress\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+            "pm.test(\"Bug is in progress\", () => pm.expect(pm.response.json().status).to.eql(\"in_progress\"));"
+          ] } }]
+        },
+        {
+          "name": "Skip a step (in_progress → closed) is refused",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/bugs/{{bugId}}/transition",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"status\": \"closed\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 409 Conflict\", () => pm.response.to.have.status(409));",
+            "const error = pm.response.json().error;",
+            "pm.test(\"Error code is invalid_transition\", () => pm.expect(error.code).to.eql(\"invalid_transition\"));",
+            "pm.test(\"Error lists the allowed moves\", () => {",
+            "    pm.expect(error.details.allowed).to.eql([\"fixed\", \"wont_fix\"]);",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "Mark fixed",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/bugs/{{bugId}}/transition",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"status\": \"fixed\",\n  \"note\": \"Clamp enemies to the barrier after separation\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+            "pm.test(\"Bug is fixed\", () => pm.expect(pm.response.json().status).to.eql(\"fixed\"));"
+          ] } }]
+        },
+        {
+          "name": "Reopen without a note is refused",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/bugs/{{bugId}}/transition",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"status\": \"reopened\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+            "pm.test(\"Error code is note_required\", () => pm.expect(pm.response.json().error.code).to.eql(\"note_required\"));"
+          ] } }]
+        },
+        {
+          "name": "Reopen with a note",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/bugs/{{bugId}}/transition",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"status\": \"reopened\",\n  \"note\": \"Still happens with 100+ enemies in the last 30 seconds\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+            "pm.test(\"Bug is reopened\", () => pm.expect(pm.response.json().status).to.eql(\"reopened\"));"
+          ] } }]
+        },
+        {
+          "name": "Status history",
+          "request": { "method": "GET", "url": "{{baseUrl}}/bugs/{{bugId}}/history" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+            "const steps = pm.response.json().map(h => h.to_status);",
+            "pm.test(\"History records every accepted change, in order\", () => {",
+            "    pm.expect(steps).to.eql([\"new\", \"in_progress\", \"fixed\", \"reopened\"]);",
+            "});",
+            "pm.test(\"Refused changes are not recorded\", () => pm.expect(steps).to.not.include(\"closed\"));"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "4. Validation errors",
+      "item": [
+        {
+          "name": "Missing required fields",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/bugs",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"title\": \"Only a title here\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+            "const fields = pm.response.json().error.details.map(d => d.field);",
+            "pm.test(\"Every missing field is reported\", () => {",
+            "    [\"steps_to_reproduce\", \"expected_result\", \"actual_result\", \"severity\", \"game_area\", \"build_version\", \"reporter\"]",
+            "        .forEach(f => pm.expect(fields).to.include(f));",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "Title one character too short (4)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/bugs",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"title\": \"Oops\",\n  \"steps_to_reproduce\": [\"Start a match\"],\n  \"expected_result\": \"x\",\n  \"actual_result\": \"y\",\n  \"severity\": \"minor\",\n  \"game_area\": \"ui\",\n  \"build_version\": \"0.1.0\",\n  \"reporter\": \"qa.tester\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+            "pm.test(\"Points at the title field\", () => {",
+            "    pm.expect(pm.response.json().error.details[0].field).to.eql(\"title\");",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "Unknown severity value",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/bugs",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"title\": \"Severity that does not exist\",\n  \"steps_to_reproduce\": [\"Start a match\"],\n  \"expected_result\": \"x\",\n  \"actual_result\": \"y\",\n  \"severity\": \"blocker\",\n  \"game_area\": \"ui\",\n  \"build_version\": \"0.1.0\",\n  \"reporter\": \"qa.tester\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+            "pm.test(\"Points at the severity field\", () => {",
+            "    pm.expect(pm.response.json().error.details[0].field).to.eql(\"severity\");",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "Player HP above the game's maximum (31)",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/bugs",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"title\": \"Impossible game snapshot\",\n  \"steps_to_reproduce\": [\"Start a match\"],\n  \"expected_result\": \"x\",\n  \"actual_result\": \"y\",\n  \"severity\": \"minor\",\n  \"game_area\": \"player\",\n  \"build_version\": \"0.1.0\",\n  \"reporter\": \"qa.tester\",\n  \"game_state\": { \"player_hp\": 31 }\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+            "pm.test(\"Points at game_state.player_hp\", () => {",
+            "    pm.expect(pm.response.json().error.details[0].field).to.eql(\"game_state.player_hp\");",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "Status can't be set with PATCH",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/bugs/{{bugId}}",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"status\": \"closed\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+            "pm.test(\"Points at the status field\", () => {",
+            "    pm.expect(pm.response.json().error.details[0].field).to.eql(\"status\");",
+            "});"
+          ] } }]
+        },
+        {
+          "name": "Empty PATCH",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/bugs/{{bugId}}",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+            "pm.test(\"Error code is empty_update\", () => pm.expect(pm.response.json().error.code).to.eql(\"empty_update\"));"
+          ] } }]
+        },
+        {
+          "name": "Page size over the limit (101)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/bugs?limit=101" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+            "pm.test(\"Problem is in the query string\", () => {",
+            "    pm.expect(pm.response.json().error.details[0].location).to.eql(\"query\");",
+            "});"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "5. Auth",
+      "item": [
+        {
+          "name": "Create without API key",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "url": "{{baseUrl}}/bugs",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "options": { "raw": { "language": "json" } }, "raw": "{\n  \"title\": \"Should never be stored\"\n}" }
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+            "pm.test(\"Error code is missing_api_key\", () => pm.expect(pm.response.json().error.code).to.eql(\"missing_api_key\"));"
+          ] } }]
+        },
+        {
+          "name": "Delete with a wrong API key",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "DELETE",
+            "url": "{{baseUrl}}/bugs/{{bugId}}",
+            "header": [{ "key": "X-API-Key", "value": "wrong-key" }]
+          },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+            "pm.test(\"Error code is invalid_api_key\", () => pm.expect(pm.response.json().error.code).to.eql(\"invalid_api_key\"));"
+          ] } }]
+        },
+        {
+          "name": "Reading works without a key",
+          "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/bugs/{{bugId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+            "pm.test(\"Bug survived the unauthorised delete\", () => {",
+            "    pm.expect(pm.response.json().id).to.eql(Number(pm.collectionVariables.get(\"bugId\")));",
+            "});"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "6. Not found",
+      "item": [
+        {
+          "name": "Bug that doesn't exist",
+          "request": { "method": "GET", "url": "{{baseUrl}}/bugs/999999" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+            "pm.test(\"Error code is bug_not_found\", () => pm.expect(pm.response.json().error.code).to.eql(\"bug_not_found\"));"
+          ] } }]
+        },
+        {
+          "name": "Id that isn't a number",
+          "request": { "method": "GET", "url": "{{baseUrl}}/bugs/abc" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 422\", () => pm.response.to.have.status(422));",
+            "pm.test(\"Problem is in the path\", () => {",
+            "    pm.expect(pm.response.json().error.details[0].location).to.eql(\"path\");",
+            "});"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "7. Stats",
+      "item": [
+        {
+          "name": "Dashboard counts",
+          "request": { "method": "GET", "url": "{{baseUrl}}/stats" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+            "const s = pm.response.json();",
+            "pm.test(\"Status counts add up to the total\", () => {",
+            "    const sum = Object.values(s.by_status).reduce((a, b) => a + b, 0);",
+            "    pm.expect(sum).to.eql(s.total);",
+            "});",
+            "pm.test(\"Open critical bugs can't exceed open bugs\", () => pm.expect(s.open_critical).to.be.at.most(s.open));",
+            "pm.test(\"Our reopened critical bug is counted\", () => pm.expect(s.open_critical).to.be.at.least(1));"
+          ] } }]
+        }
+      ]
+    },
+    {
+      "name": "8. Cleanup",
+      "item": [
+        {
+          "name": "Delete bug",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/bugs/{{bugId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 204 No Content\", () => pm.response.to.have.status(204));",
+            "pm.test(\"Body is empty\", () => pm.expect(pm.response.text()).to.eql(\"\"));"
+          ] } }]
+        },
+        {
+          "name": "Deleted bug is gone",
+          "request": { "method": "GET", "url": "{{baseUrl}}/bugs/{{bugId}}" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+          ] } }]
+        },
+        {
+          "name": "Its comments are gone too",
+          "request": { "method": "GET", "url": "{{baseUrl}}/bugs/{{bugId}}/comments" },
+          "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+            "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+          ] } }]
+        }
+      ]
+    }
+  ]
+}
